@@ -9,6 +9,7 @@
 *   **[Algorithms_and_Data_Structures](Algorithms_and_Data_Structures)** — решения некоторых задач из курса "Алгоритмы и структуры данных".
 *   **[Assembly](Assembly)** — лабораторные работы по программированию на языке Ассемблера.
 *   **[Computer_Networks](Computer_Networks)** — работы по курсу "Компьютерные сети".
+*   **[Database](Database)** — отчеты по лабам курса Базы Данных и ноутбуки для лаб с SQL
 *   **[Discrete_Math_and_Informatics](Discrete_Math_and_Informatics)** — некоторые задания по дискретной математике и основам информатики.
 *   **[Graphics_Algorithms](Graphics_Algorithms)** — лабораторные работы по алгоритмам компьютерной графики.
 *   **[Informatics_Basics_Scheme](Informatics_Basics_Scheme)** — основы информатики и программирования на языке Scheme.
