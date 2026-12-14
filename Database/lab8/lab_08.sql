@@ -1,5 +1,4 @@
-﻿-- Лабораторная №8. Самостоятельный запуск всего файла в SSMS: F5.
--- Другие лабораторные выполнять не требуется. Повторный запуск пересоздаёт объекты этой БД.
+﻿-- Лабораторная №8
 USE master;
 GO
 IF DB_ID(N'iu9-lab8') IS NULL EXEC(N'CREATE DATABASE [iu9-lab8]');
@@ -55,7 +54,7 @@ CLOSE @c;
 DEALLOCATE @c;
 GO
 
--- 2. Скалярная функция формирует дополнительный столбец выборки.
+-- 2. Скалярная функция формирует дополнительный столбец
 
 CREATE FUNCTION dbo.fnStudentLabel
     (@FullName nvarchar(100), @StudyYear tinyint)
@@ -149,6 +148,27 @@ RETURN (
     FROM dbo.Students
     WHERE StudyYear >= @MinStudyYear
 );
+GO
+
+-- Полная многооператорная форма
+CREATE OR ALTER FUNCTION dbo.fnStudents_v2 (@MinStudyYear tinyint)
+RETURNS @Result TABLE (
+    StudentId int,
+    FullName nvarchar(100),
+    StudyYear tinyint,
+    Scholarship decimal(10, 2),
+    StudentLabel nvarchar(150)
+)
+AS
+BEGIN
+    INSERT INTO @Result (StudentId, FullName, StudyYear, Scholarship, StudentLabel)
+    SELECT StudentId, FullName, StudyYear, Scholarship,
+           dbo.fnStudentLabel(FullName, StudyYear)
+    FROM dbo.Students
+    WHERE StudyYear >= @MinStudyYear;
+
+    RETURN;
+END;
 GO
 
 ALTER PROCEDURE dbo.uspGetStudentsCursor

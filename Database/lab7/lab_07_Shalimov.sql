@@ -1,5 +1,4 @@
-﻿-- Лабораторная №7. Самостоятельный запуск всего файла в SSMS: F5.
--- Другие лабораторные выполнять не требуется. Повторный запуск пересоздаёт объекты этой БД.
+﻿-- Лабораторная №7
 USE master;
 GO
 IF DB_ID(N'iu9-lab7') IS NULL EXEC(N'CREATE DATABASE [iu9-lab7]');
@@ -53,7 +52,6 @@ SELECT N'1. Студенты со второго курса' AS Test, StudentId,
        StudyYear, Scholarship, GroupId
 FROM dbo.vSeniorStudents ORDER BY StudentId;
 
--- CHECK OPTION запрещает изменение, после которого строка не проходит WHERE.
 BEGIN TRY
     BEGIN TRANSACTION;
     UPDATE dbo.vSeniorStudents SET StudyYear = 1;
@@ -102,7 +100,6 @@ FROM dbo.Students WHERE StudyYear = 2;
 GO
 
 -- 4. Индексированное представление.
--- SCHEMABINDING защищает зависимости; материализация начинается с индекса.
 
 CREATE VIEW dbo.vIndexedStudents
 WITH SCHEMABINDING
@@ -126,6 +123,10 @@ GO
 SELECT N'4. Индексированное представление' AS Test,
        StudentId, FullName, StudyYear, Scholarship
 FROM dbo.vIndexedStudents WITH (NOEXPAND) ORDER BY StudentId;
+
+SELECT N'4. Индексированное представление' AS Test,
+       StudentId, FullName, StudyYear, Scholarship
+FROM dbo.vIndexedStudents ORDER BY StudentId;
 
 SELECT N'4. Поиск по стипендии' AS Test,
        StudentId, FullName, StudyYear, Scholarship
