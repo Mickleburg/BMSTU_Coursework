@@ -90,3 +90,5 @@ Computer_Networks/**/*.exe
 # Исключение для папки TASM внутри Assembly - не игнорировать ничего в ней
 !Assembly/TASM/
 !Assembly/TASM/**
+# Downloaded external SQL examples
+/Database/references/

@@ -127,9 +127,10 @@ morecomment=[l]{//},morestring=[b]"
 
 
 \section{Постановка задачи}
-Я выполнил задачи 1 и 3: эволюцию клеточного поля с барьерной
-синхронизацией, решето Эратосфена, факториал и число Фибоначчи с пулом
-работников. Решение написано на Go, чтобы вычисления могли исполняться
+Я выполнил все три задачи, необходимые для сдачи после срока:
+эволюцию с барьером, односвязный список без повторов с отдельными
+блокировками чтения и записи, а также решето Эратосфена,
+факториал и число Фибоначчи с пулом работников. Решение написано на Go, чтобы вычисления могли исполняться
 параллельно без ограничения GIL Python.
 
 В задаче 1 поле делится на полосы строк. Каждый работник читает только
@@ -138,13 +139,17 @@ morecomment=[l]{//},morestring=[b]"
 На каждом шаге работники синхронизируются барьерами.
 Поле замкнуто в тор. Требуется сравнить время шага с последовательным.
 В задаче 3 требуется сравнить время трёх вычислений без пула и при
-разном числе работников. Задача 2 в работу не включена.
+разном числе работников. Задача 2 требует добавлять числа от 0 до 1000
+в конец односвязного списка без повторов: сначала проверить наличие
+под блокировкой чтения, затем повторно проверить под отдельной
+блокировкой записи. После завершения главный поток проверяет список.
 
 \section{Структура программы}
-Я разделил работу на две независимые программы:
-\texttt{task1/main.go} содержит только задачу эволюции;
+Я разделил работу на три независимые программы:
+\texttt{task1/main.go} --- эволюция;
+\texttt{task2/main.go} --- список без повторов;
 \texttt{task3/main.go} --- численные задачи с пулом.
-У каждой свой \texttt{main}, флаг проверки и файл измерений.
+У каждой свой \texttt{main}, флаг проверки и отдельные результаты.
 Они запускаются по отдельности, не импортируют друг друга.
 Общий \texttt{plot.py} нужен только для построения рисунков.
 
@@ -224,15 +229,23 @@ F_{k+m}=ad+(b-a)c,\qquad F_{k+m+1}=bd+ac.
 Проверки встроены отдельно в каждый модуль.
 Команды выполняются из папки \texttt{lab4}:
 \begin{lstlisting}
-go run task1/main.go -check
-go run task1/main.go
-go run task3/main.go -check
-go run task3/main.go
+go build -o task1/task1.exe task1/main.go
+go build -o task2/task2.exe task2/main.go
+go build -o task3/task3.exe task3/main.go
+.\task1\task1.exe -check
+.\task2\task2.exe -check
+.\task3\task3.exe -check
+.\task1\task1.exe
+.\task2\task2.exe
+.\task3\task3.exe
 python plot.py
 \end{lstlisting}
-Каждая программа сохраняет свой CSV в \texttt{results}.
+Задачи 1 и 3 сохраняют свои CSV в \texttt{results}.
+Задача 2 сохраняет итоговую проверку и список в \texttt{results/task2.txt}.
 Для повторения опыта достаточно запустить нужную задачу.
-Параметр \texttt{-repeats} задаёт число повторов.
+Для задач 1 и 3 параметр \texttt{-repeats} задаёт число повторов.
+В задаче 2 параметры \texttt{-workers}, \texttt{-count} и \texttt{-seed}
+задают число работников, количество чисел на каждого и начальное зерно.
 Проверены осциллятор на границе тора, нулевое и несколько поколений,
 неравномерные полосы и один работник на строку.
 Для решета независимый эталон получен перебором делителей,
@@ -241,11 +254,175 @@ python plot.py
 Проверены 0! и 1!, малые границы решета и пустые числовые отрезки.
 Проверки и статический анализ \texttt{go vet} завершились успешно.
 Все ответы при измерениях совпали с последовательными.
+Для задачи 2 проверены диапазон, повторы, сохранение всех сгенерированных
+значений и конкурентная повторная проверка перед записью.
+Проверка с \texttt{-race} для задачи 2 прошла без сообщений о гонках.
+
+
+\section{Задача 2: код программы}
+\begin{lstlisting}[language=Go,caption={Список с раздельными блокировками чтения и записи}]
+package main
+
+import (
+	"flag"
+	"fmt"
+	"math/rand"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+)
+
+type node struct {
+	value int
+	next  atomic.Pointer[node]
+}
+
+type list struct {
+	head    node // Dummy head; its value is not part of the list.
+	tail    *node
+	readMu  sync.Mutex
+	writeMu sync.Mutex
+}
+
+func newList() *list {
+	result := &list{}
+	result.tail = &result.head
+	return result
+}
+
+// Nodes are never removed, and their values never change.
+// Atomic links allow a reader to traverse while a writer appends a node.
+func (l *list) contains(value int) bool {
+	for current := l.head.next.Load(); current != nil; current = current.next.Load() {
+		if current.value == value {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *list) containsForRead(value int) bool {
+	l.readMu.Lock()
+	defer l.readMu.Unlock()
+	return l.contains(value)
+}
+
+func (l *list) appendIfAbsent(value int) bool {
+	l.writeMu.Lock()
+	defer l.writeMu.Unlock()
+
+	// Another writer could have added the number after the first check.
+	if l.contains(value) {
+		return false
+	}
+	next := &node{value: value}
+	l.tail.next.Store(next)
+	l.tail = next
+	return true
+}
+
+func (l *list) add(value int) bool {
+	if l.containsForRead(value) {
+		return false
+	}
+	return l.appendIfAbsent(value)
+}
+
+func run(workers, perWorker int, seed int64) (*list, int) {
+	result := newList()
+	added := make([]int, workers)
+	var done sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		done.Add(1)
+		go func(index int) {
+			defer done.Done()
+			rng := rand.New(rand.NewSource(seed + int64(index)))
+			for j := 0; j < perWorker; j++ {
+				if result.add(rng.Intn(1001)) {
+					added[index]++
+				}
+			}
+		}(i)
+	}
+	done.Wait()
+	total := 0
+	for _, count := range added {
+		total += count
+	}
+	return result, total
+}
+
+// Called only by the main goroutine after all writers have finished.
+func verify(l *list, workers, perWorker int, seed int64) ([]int, error) {
+	var seen [1001]bool
+	var values []int
+	for current := l.head.next.Load(); current != nil; current = current.next.Load() {
+		if current.value < 0 || current.value > 1000 {
+			return nil, fmt.Errorf("value outside [0,1000]: %d", current.value)
+		}
+		if seen[current.value] {
+			return nil, fmt.Errorf("duplicate: %d", current.value)
+		}
+		seen[current.value] = true
+		values = append(values, current.value)
+	}
+	if l.tail.next.Load() != nil {
+		return nil, fmt.Errorf("tail is not the last node")
+	}
+
+	// Independently regenerate the inputs to check that no values were lost.
+	var expected [1001]bool
+	for i := 0; i < workers; i++ {
+		rng := rand.New(rand.NewSource(seed + int64(i)))
+		for j := 0; j < perWorker; j++ {
+			expected[rng.Intn(1001)] = true
+		}
+	}
+	if seen != expected {
+		return nil, fmt.Errorf("the list does not match the generated values")
+	}
+	return values, nil
+}
+
+func main() {
+	workers := flag.Int("workers", 8, "number of goroutines")
+	count := flag.Int("count", 5000, "numbers generated by each goroutine")
+	seed := flag.Int64("seed", 1, "base seed")
+	flag.Parse()
+	if *workers < 1 || *count < 0 {
+		panic("workers must be positive; count must be nonnegative")
+	}
+	l, added := run(*workers, *count, *seed)
+	values, err := verify(l, *workers, *count, *seed)
+	if err != nil {
+		panic(err)
+	}
+	if added != len(values) {
+		panic("wrong count of successful appends")
+	}
+	summary := fmt.Sprintf("Task 2\nWorkers: %d\nNumbers per worker: %d\nSeed: %d\nUnique values: %d\nSuccessful appends: %d\nDuplicates: 0\nMissing values: 0\n",
+		*workers, *count, *seed, len(values), added)
+	fmt.Print(summary)
+	// Keep the full traversal in a file; show only the beginning in the console.
+	var text strings.Builder
+	text.WriteString(summary)
+	fmt.Fprintln(&text, "List in insertion order:")
+	fmt.Fprintln(&text, values)
+	if err := os.MkdirAll("results", 0755); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile("results/task2.txt", []byte(text.String()), 0644); err != nil {
+		panic(err)
+	}
+	fmt.Println("First values:", values[:min(20, len(values))])
+}
+\end{lstlisting}
 
 \section{Измерения}
-Замеры выполнены на Intel Core i5-13500H (12 физических и 16 логических
-ядер), 16~ГБ ОЗУ, Windows~11, Go~1.27.0.
-В запуске \texttt{GOMAXPROCS=16}.
+Замеры задач 1 и 3 повторены 13.12.2026 на Intel Core i5-1135G7
+(4 физических и 8 логических ядер), 8~ГБ ОЗУ, Windows~11 Pro,
+Go~1.26.3. В запуске \texttt{GOMAXPROCS=8}.
 Параметры: поле $256\times256$, 20 поколений, \texttt{seed=1};
 решето до 1000000; факториал 20000; число Фибоначчи с индексом 200000.
 
@@ -263,10 +440,10 @@ python plot.py
 \toprule
 Задача & Без работников & 1 & 2 & 4 & 8\\
 \midrule
-Эволюция, шаг & 0.001315 & 0.001411 & 0.000948 & 0.000754 & 0.000504\\
-Решето & 0.001128 & 0.001098 & 0.000564 & 0.000543 & 0.000547\\
-Факториал & 0.021309 & 0.020636 & 0.007246 & 0.003151 & 0.002494\\
-Фибоначчи & 0.236811 & 0.302891 & 0.138983 & 0.073130 & 0.038514\\
+Эволюция, шаг & 0.002214 & 0.001761 & 0.001612 & 0.000898 & 0.000674\\
+Решето & 0.001991 & 0.002193 & 0.001046 & 0.000703 & 0.000788\\
+Факториал & 0.041213 & 0.036213 & 0.011822 & 0.005343 & 0.004832\\
+Фибоначчи & 0.415048 & 0.456496 & 0.217978 & 0.096682 & 0.054794\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -286,10 +463,10 @@ python plot.py
 \end{figure}
 
 \section{Вывод}
-Две программы можно запускать и объяснять независимо.
+Все три программы можно запускать и объяснять независимо.
 В задаче 1 обмен граничными строками и барьеры обеспечили одинаковое
 поле при разных разбиениях. Восемь работников сократили среднее время
-шага примерно с 0.001315 до 0.000504~с.
+шага примерно с 0.002214 до 0.000674~с.
 В задаче 3 сегменты решета исключили пересекающиеся записи.
 Вычисления факториала и Фибоначчи также дали правильные ответы.
 

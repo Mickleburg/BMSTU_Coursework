@@ -1,6 +1,6 @@
 Task 1
-Go: go1.27.0
-GOMAXPROCS: 16
+Go: go1.26.3
+GOMAXPROCS: 8
 Repeats: 3
 Field: 256x256
 Steps: 20
