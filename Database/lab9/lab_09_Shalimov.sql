@@ -87,7 +87,7 @@ INSTEAD OF INSERT
 AS
 BEGIN
     SET NOCOUNT ON;
-
+    
 
     DECLARE @NewStudents TABLE (
         StudentId int PRIMARY KEY,

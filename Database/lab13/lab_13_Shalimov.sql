@@ -1,5 +1,4 @@
-﻿-- Лабораторная №13. Запуск всего файла в SSMS: F5.
--- При повторном запуске пересоздаются только учебные объекты этой работы.
+﻿-- Лабораторная №13
 USE master;
 GO
 IF DB_ID(N'iu9-lab13-1') IS NULL EXEC(N'CREATE DATABASE [iu9-lab13-1]');
@@ -56,7 +55,7 @@ INSERT dbo.vStudents(StudentId, FullName, Scholarship) VALUES
 SELECT * FROM dbo.vStudents ORDER BY StudentId;
 
 UPDATE [iu9-lab13-2].dbo.vStudents
-SET Scholarship = 2000 WHERE StudentId = 1001;
+SET Scholarship = 1002 WHERE StudentId = 2;
 DELETE FROM dbo.vStudents WHERE StudentId = 1000;
 
 SELECT * FROM dbo.vStudents ORDER BY StudentId;
