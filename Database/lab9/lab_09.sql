@@ -41,7 +41,7 @@ FROM dbo.Students AS s JOIN dbo.StudentCards AS c ON c.StudentId=s.StudentId;
 GO
 -- 1. AFTER-триггеры Students.
 
-CREATE TRIGGER dbo.tr_Students_Insert ON dbo.Students
+CREATE OR ALTER TRIGGER dbo.tr_Students_Insert ON dbo.Students
 AFTER INSERT
 AS
 BEGIN
@@ -52,7 +52,7 @@ BEGIN
 END;
 GO
 
-CREATE TRIGGER dbo.tr_Students_Update ON dbo.Students
+CREATE OR ALTER TRIGGER dbo.tr_Students_Update ON dbo.Students
 AFTER UPDATE
 AS
 BEGIN
@@ -72,7 +72,7 @@ BEGIN
 END;
 GO
 
-CREATE TRIGGER dbo.tr_Students_Delete ON dbo.Students
+CREATE OR ALTER TRIGGER dbo.tr_Students_Delete ON dbo.Students
 AFTER DELETE
 AS
 BEGIN
@@ -84,27 +84,42 @@ END;
 GO
 
 -- 2. INSTEAD OF-триггеры представления.
-CREATE TRIGGER dbo.tr_vStudentsWithCards_Insert ON dbo.vStudentsWithCards
+CREATE OR ALTER TRIGGER dbo.tr_vStudentsWithCards_Insert
+ON dbo.vStudentsWithCards
 INSTEAD OF INSERT
 AS
 BEGIN
     SET NOCOUNT ON;
+
     IF NOT EXISTS (SELECT 1 FROM inserted) RETURN;
-    -- Через VIEW вставляем одного студента за команду.
-    IF (SELECT COUNT(*) FROM inserted)>1
-        THROW 50092,N'Вставляйте через представление по одному студенту.',1;
-    IF EXISTS (SELECT 1 FROM inserted WHERE StudentId IS NOT NULL)
-        THROW 50091,N'StudentId формируется автоматически.',1;
 
-    INSERT dbo.Students(FullName,StudyYear,Scholarship)
-    SELECT FullName,StudyYear,Scholarship FROM inserted;
+    DECLARE @NewStudents TABLE (
+        StudentId int PRIMARY KEY,
+        CardNumber nvarchar(20),
+        IssuedOn date
+    );
 
-    DECLARE @StudentId int=CONVERT(int,SCOPE_IDENTITY());
-    INSERT dbo.StudentCards(StudentId,CardNumber,IssuedOn)
-    SELECT @StudentId,CardNumber,IssuedOn FROM inserted;
+    -- Вставляем всех студентов и сохраняем их новые ID.
+    MERGE dbo.Students AS target
+    USING inserted AS source ON 1 = 0
+    WHEN NOT MATCHED THEN
+        INSERT (FullName, StudyYear, Scholarship)
+        VALUES (source.FullName, source.StudyYear,
+                source.Scholarship)
+    OUTPUT inserted.StudentId,
+           source.CardNumber,
+           source.IssuedOn
+    INTO @NewStudents (StudentId, CardNumber, IssuedOn);
+
+    -- Создаём соответствующие билеты.
+    INSERT INTO dbo.StudentCards
+        (StudentId, CardNumber, IssuedOn)
+    SELECT StudentId, CardNumber, IssuedOn
+    FROM @NewStudents;
 END;
 GO
-CREATE TRIGGER dbo.tr_vStudentsWithCards_Update ON dbo.vStudentsWithCards
+
+CREATE OR ALTER TRIGGER dbo.tr_vStudentsWithCards_Update ON dbo.vStudentsWithCards
 INSTEAD OF UPDATE
 AS
 BEGIN
@@ -119,47 +134,87 @@ BEGIN
     FROM dbo.Students AS s JOIN inserted AS i ON i.StudentId=s.StudentId;
 END;
 GO
-CREATE TRIGGER dbo.tr_vStudentsWithCards_Delete ON dbo.vStudentsWithCards
+CREATE OR ALTER TRIGGER dbo.tr_vStudentsWithCards_Delete ON dbo.vStudentsWithCards
 INSTEAD OF DELETE
 AS
 BEGIN
     SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM deleted) RETURN;
     DELETE c FROM dbo.StudentCards AS c JOIN deleted AS d ON d.StudentId=c.StudentId;
     DELETE s FROM dbo.Students AS s JOIN deleted AS d ON d.StudentId=s.StudentId;
 END;
 GO
 
--- INSERT: создаются студент и его билет.
+-- INSERT нескольких строк: одинаковые ФИО, разные билеты и стипендии.
 INSERT dbo.vStudentsWithCards(FullName,StudyYear,Scholarship,CardNumber,IssuedOn)
-VALUES (N'Орлов Иван',1,0,N'TEST-901','20260901');
-DECLARE @TestId int=(SELECT StudentId FROM dbo.StudentCards WHERE CardNumber=N'TEST-901');
-SELECT N'INSERT' AS Test,* FROM dbo.vStudentsWithCards WHERE StudentId=@TestId;
+VALUES (N'Орлов Иван',1,0,N'TEST-901','20260901'),
+       (N'Орлов Иван',2,1000,N'TEST-902','20260902');
+SELECT N'INSERT' AS Test,* FROM dbo.vStudentsWithCards
+WHERE CardNumber LIKE N'TEST-90%' ORDER BY StudentId;
 
--- UPDATE: одна команда меняет обе таблицы.
+-- UPDATE меняет данные и студента, и билета для обеих строк.
 UPDATE dbo.vStudentsWithCards
-SET FullName=N'Орлов Иван Иванович',Scholarship=100,
-    CardNumber=N'TEST-901-U',IssuedOn='20260902'
-WHERE StudentId=@TestId;
-SELECT N'UPDATE' AS Test,* FROM dbo.vStudentsWithCards WHERE StudentId=@TestId;
+SET FullName=N'Орлов Иван Иванович',Scholarship=Scholarship+100,
+    CardNumber=CardNumber+N'-U',IssuedOn='20260903'
+WHERE CardNumber LIKE N'TEST-90%';
+SELECT N'UPDATE' AS Test,* FROM dbo.vStudentsWithCards
+WHERE CardNumber LIKE N'TEST-90%' ORDER BY StudentId;
 
--- DELETE: билет удаляется первым, затем студент.
-DELETE FROM dbo.vStudentsWithCards WHERE StudentId=@TestId;
+-- DELETE удаляет сначала билеты, затем студентов.
+DELETE FROM dbo.vStudentsWithCards WHERE CardNumber LIKE N'TEST-90%';
 SELECT N'DELETE' AS Test,
- (SELECT COUNT(*) FROM dbo.Students WHERE StudentId=@TestId) AS StudentsRemaining,
- (SELECT COUNT(*) FROM dbo.StudentCards WHERE StudentId=@TestId) AS CardsRemaining;
+ (SELECT COUNT(*) FROM dbo.Students WHERE FullName=N'Орлов Иван Иванович') AS StudentsRemaining,
+ (SELECT COUNT(*) FROM dbo.StudentCards WHERE CardNumber LIKE N'TEST-90%') AS CardsRemaining;
 GO
 
 -- Ошибка AFTER UPDATE откатывает и стипендию, и уже изменённый билет.
 BEGIN TRY
-    BEGIN TRANSACTION;
     UPDATE dbo.vStudentsWithCards
     SET Scholarship=2500,IssuedOn='20260902'
     WHERE StudentId=3;
-    COMMIT TRANSACTION;
 END TRY
 BEGIN CATCH
     IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
     IF ERROR_NUMBER()<>50090 THROW;
+    SELECT ERROR_NUMBER() AS ExpectedError,ERROR_MESSAGE() AS Message;
+END CATCH;
+SELECT N'После отката' AS Test,* FROM dbo.vStudentsWithCards WHERE StudentId=3;
+GO
+
+-- UPDATE(StudentId) запрещает даже присваивание ключа самому себе.
+BEGIN TRY
+    UPDATE dbo.vStudentsWithCards SET StudentId=StudentId WHERE StudentId=3;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+    IF ERROR_NUMBER()<>50091 THROW;
+    SELECT ERROR_NUMBER() AS ExpectedError,ERROR_MESSAGE() AS Message;
+END CATCH;
+GO
+
+-- Ноль строк: с проверками триггеры сразу выходят; без них AFTER печатают 0.
+PRINT N'Пустые INSERT, UPDATE, DELETE таблицы Students';
+INSERT dbo.Students(FullName,StudyYear,Scholarship)
+SELECT N'Тест',1,0 WHERE 1=0;
+UPDATE dbo.Students SET Scholarship=Scholarship-1 WHERE 1=0;
+DELETE FROM dbo.Students WHERE 1=0;
+
+PRINT N'Пустые INSERT, UPDATE, DELETE представления';
+INSERT dbo.vStudentsWithCards(FullName,StudyYear,Scholarship,CardNumber,IssuedOn)
+SELECT N'Тест',1,0,N'EMPTY-TEST',CONVERT(date,'20260901') WHERE 1=0;
+UPDATE dbo.vStudentsWithCards SET Scholarship=Scholarship-1 WHERE 1=0;
+DELETE FROM dbo.vStudentsWithCards WHERE 1=0;
+GO
+
+-- Без раннего RETURN UPDATE(StudentId) даёт 50091 даже при нуле строк:
+-- он проверяет наличие столбца в SET, а не количество изменённых строк.
+BEGIN TRY
+    UPDATE dbo.vStudentsWithCards SET StudentId=StudentId WHERE 1=0;
+    PRINT N'UPDATE StudentId: 0 строк, ошибки нет.';
+END TRY
+BEGIN CATCH
+    IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+    IF ERROR_NUMBER()<>50091 THROW;
     SELECT ERROR_NUMBER() AS ExpectedError,ERROR_MESSAGE() AS Message;
 END CATCH;
 GO

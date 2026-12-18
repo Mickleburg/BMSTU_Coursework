@@ -1,5 +1,5 @@
 ﻿-- Лабораторная №10, сессия A: чтение
--- [CONNECT] Один раз в этом окне
+-- [CONNECT] Один раз
 USE [iu9-lab10];
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
@@ -7,7 +7,7 @@ SET LOCK_TIMEOUT 30000;
 SELECT @@SPID AS SessionA;
 GO
 
--- [RU] Уровень READ UNCOMMITTED. В течение паузы выполнить соответствующий блок B.
+-- [RU] Уровень READ UNCOMMITTED
 SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
 BEGIN TRANSACTION;
 SELECT Id,Balance FROM dbo.Accounts WHERE Id=1;
@@ -22,7 +22,7 @@ SELECT Id,Balance FROM dbo.Accounts WHERE Id=1;
 COMMIT TRANSACTION;
 GO
 
--- [RC] Уровень READ COMMITTED. В течение паузы выполнить соответствующий блок B.
+-- [RC] Уровень READ COMMITTED
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 BEGIN TRANSACTION;
 SELECT Id,Balance FROM dbo.Accounts WHERE Id=1;
@@ -37,7 +37,7 @@ SELECT Id,Balance FROM dbo.Accounts WHERE Id=1;
 COMMIT TRANSACTION;
 GO
 
--- [RR] Уровень REPEATABLE READ. В течение паузы выполнить соответствующий блок B.
+-- [RR] Уровень REPEATABLE READ
 SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;
 BEGIN TRANSACTION;
 SELECT Id,Balance FROM dbo.Accounts WITH (ROWLOCK) WHERE Id>=1 AND Id<3;
@@ -52,7 +52,7 @@ SELECT Id,Balance FROM dbo.Accounts WITH (ROWLOCK) WHERE Id>=1 AND Id<3;
 COMMIT TRANSACTION;
 GO
 
--- [SER] Уровень SERIALIZABLE. В течение паузы выполнить соответствующий блок B.
+-- [SER] Уровень SERIALIZABLE
 SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
 BEGIN TRANSACTION;
 SELECT Id,Balance FROM dbo.Accounts WITH (ROWLOCK) WHERE Id>=1 AND Id<3;
@@ -67,7 +67,7 @@ SELECT Id,Balance FROM dbo.Accounts WITH (ROWLOCK) WHERE Id>=1 AND Id<3;
 COMMIT TRANSACTION;
 GO
 
--- [SNAP] Уровень SNAPSHOT. В течение паузы выполнить соответствующий блок B.
+-- [SNAP] Уровень SNAPSHOT
 SET TRANSACTION ISOLATION LEVEL SNAPSHOT;
 BEGIN TRANSACTION;
 SELECT Id,Balance FROM dbo.Accounts ORDER BY Id;
@@ -91,7 +91,7 @@ BEGIN CATCH
 END CATCH;
 GO
 
--- [FINISH] После опытов или при прерывании запроса выполнить в обоих окнах.
+-- [FINISH]
 IF @@TRANCOUNT>0 ROLLBACK TRANSACTION;
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 SET LOCK_TIMEOUT -1;
